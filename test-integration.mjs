@@ -9,6 +9,7 @@
 import { detectAll } from "./lib/detect.js";
 import { markHit, settleRound, reviveTurn } from "./lib/resume.js";
 import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
+import { createStreamGuard } from "./lib/stream-guard.js";
 
 const NL = String.fromCharCode(10);
 const config = {
@@ -132,6 +133,128 @@ markHit(st4, "s-reset", [{ kind: "fragment", detail: "执行。" }]);
 reviveTurn(st4, a4.agent, config);
 t("只推了 2 条（干净那轮不推）", a4.pushed.length, 2);
 t("第 2 条是普通提醒不是升级", textOf(a4.pushed[1]).includes("连续 3 轮"), false);
+
+console.log();
+console.log("════ 场景六：跨调用复述，流层截断 ════");
+const crossA = Array.from({ length: 8 }, (_, i) => "第" + i + "步：检查文件第" + i + "行，记下当前状态，再确认下一处需要核对的地方是否一致。").join("");
+const crossB = crossA + "接下来直接把结论写进交接说明，然后开始修改。";
+const crossC = Array.from({ length: 8 }, (_, i) => "新的第" + i + "段：打开模块第" + i + "个导出，对比调用方传入的参数，确认边界条件都覆盖到了。").join("");
+const crossConfig = {
+  ...config,
+  fragments: new Set(),
+  cycleEnabled: false,
+  langCheckEnabled: false,
+  minReasoningChars: 200,
+  similarityThreshold: 0.8,
+  maxThinkingSteps: 99,
+  maxFires: 4,
+};
+const crossHalf = Math.floor(crossB.length / 2);
+
+async function runStream(state, sid, chunks, cfg = crossConfig) {
+  const guard = createStreamGuard(state, () => cfg, () => {}, (id, hits) => markHit(state, id, hits));
+  const gen = guard({ sessionId: sid }, async function* () {
+    for (const c of chunks) yield c;
+  });
+  const out = [];
+  for await (const c of gen) out.push(c);
+  return out;
+}
+
+{
+  const st = { pending: new Set(), lastHit: new Map(), rounds: new Map(), stalls: new Map(), stallHits: new Map(), crossCalls: new Map() };
+
+  // 第一步：正常推理，带正文收尾。这一步的材料要被记住。
+  await runStream(st, "s-cross", [
+    { type: "reasoning-delta", index: 0, text: crossA.slice(0, crossHalf) },
+    { type: "reasoning-delta", index: 0, text: crossA.slice(crossHalf) },
+    { type: "text-delta", index: 1, text: "先看一下。" },
+  ]);
+  t("第一步没有触发续跑", st.pending.has("s-cross"), false);
+
+  // 第二步：把第一步的材料整段重述一遍再补一句，应当当场截断。
+  const out2 = await runStream(st, "s-cross", [
+    { type: "reasoning-delta", index: 0, text: crossB.slice(0, crossHalf) },
+    { type: "reasoning-delta", index: 0, text: crossB.slice(crossHalf) },
+    { type: "reasoning-delta", index: 0, text: "这段不该被输出。" },
+  ]);
+  t("第二步被截断，补了 finish", out2.some((c) => c.type === "finish"), true);
+  t("finish 是正常收尾（stop）", out2.find((c) => c.type === "finish")?.reason.kind, "stop");
+  t("截断后不再透传后续块", out2.map((c) => c.text || "").join("").includes("这段不该"), false);
+  t("命中类型记为 restated", st.lastHit.get("s-cross")?.[0]?.kind, "restated");
+  t("排队了续跑", st.pending.has("s-cross"), true);
+  t("没有误记空转", st.stallHits.get("s-cross"), undefined);
+
+  const a6 = fakeAgent("s-cross");
+  reviveTurn(st, a6.agent, crossConfig);
+  t("推了一条复述提醒", a6.pushed.length, 1);
+  t("文案提到与上一步重复", textOf(a6.pushed[0]).includes("与上一步重复"), true);
+  t("文案沿用原有复读措辞", textOf(a6.pushed[0]).includes("停止空转"), true);
+  console.log("      实际文案: " + textOf(a6.pushed[0]));
+
+  // 第三步：全新内容，正常延续，不该再截。
+  const out3 = await runStream(st, "s-cross", [
+    { type: "reasoning-delta", index: 0, text: crossC },
+    { type: "text-delta", index: 1, text: "执行。" },
+  ]);
+  t("正常延续不截断（没有 block-end）", out3.some((c) => c.type === "block-end"), false);
+}
+
+console.log();
+console.log("════ 场景七：正文刷屏截断后，下一步的复述仍能判 ════");
+{
+  const spamTemplate = "同一段话在正文里反复出现，用来触发正文刷屏的周期性判定，直到长度够为止。".repeat(10).slice(0, 500);
+  const spam = spamTemplate + spamTemplate;
+  const stepD = Array.from({ length: 8 }, (_, i) => "D 第" + i + "步：打开配置第" + i + "项，记录默认值，再核对面板里的上限是否一致。").join("");
+  const stepD2 = stepD + "接下来把差异写进说明，然后收尾。";
+  // 正文刷屏检测要求 cycleEnabled 开着，这里单独打开；推理侧没有周期重复，不受影响。
+  const cfg7 = { ...crossConfig, cycleEnabled: true, maxFires: 4 };
+  const st7 = { pending: new Set(), lastHit: new Map(), rounds: new Map(), stalls: new Map(), stallHits: new Map(), crossCalls: new Map() };
+
+  // 步一：正常推理 A，成为步二的上一步。
+  await runStream(st7, "s-textcross", [
+    { type: "reasoning-delta", index: 0, text: crossA.slice(0, crossHalf) },
+    { type: "reasoning-delta", index: 0, text: crossA.slice(crossHalf) },
+    { type: "text-delta", index: 1, text: "先看一下。" },
+  ], cfg7);
+
+  // 步二：推理 D，然后正文刷屏，触发 cutText 提前结束。
+  const step2Chunks = [
+    { type: "reasoning-delta", index: 0, text: stepD.slice(0, 150) },
+    { type: "reasoning-delta", index: 0, text: stepD.slice(150) },
+  ];
+  for (let i = 0; i < spam.length; i += 100) step2Chunks.push({ type: "text-delta", index: 1, text: spam.slice(i, i + 100) });
+  const out7a = await runStream(st7, "s-textcross", step2Chunks, cfg7);
+  t("步二被正文刷屏截断", out7a.some((c) => c.type === "block-end" && c.block?.type === "text"), true);
+
+  // 步三：复述步二的推理 D，应当命中——说明步二的材料被记住了，不是拿步一比较。
+  const out7b = await runStream(st7, "s-textcross", [
+    { type: "reasoning-delta", index: 0, text: stepD2.slice(0, 150) },
+    { type: "reasoning-delta", index: 0, text: stepD2.slice(150) },
+  ], cfg7);
+  t("步三复述步二，仍能截断", out7b.some((c) => c.type === "finish"), true);
+  t("步三命中类型是 restated", st7.lastHit.get("s-textcross")?.[0]?.kind, "restated");
+}
+
+console.log();
+console.log("════ 场景八：反复复述时 maxFires 预算会用完 ════");
+{
+  const cfg8 = { ...crossConfig, maxFires: 2 };
+  const st8 = { pending: new Set(), lastHit: new Map(), rounds: new Map(), stalls: new Map(), stallHits: new Map(), crossCalls: new Map() };
+  const tail = (extra) => [
+    { type: "reasoning-delta", index: 0, text: crossA.slice(0, crossHalf) },
+    { type: "reasoning-delta", index: 0, text: crossA.slice(crossHalf) + extra },
+  ];
+
+  await runStream(st8, "s-budget", tail("先记下来。"), cfg8);
+  const out8b = await runStream(st8, "s-budget", tail("补充一句说明甲。"), cfg8);
+  t("第一次复述截断", out8b.some((c) => c.type === "finish"), true);
+  const out8c = await runStream(st8, "s-budget", tail("补充一句说明乙。"), cfg8);
+  t("第二次复述截断", out8c.some((c) => c.type === "finish"), true);
+  const out8d = await runStream(st8, "s-budget", tail("补充一句说明丙。"), cfg8);
+  t("预算用完，第三次不再截断", out8d.some((c) => c.type === "finish"), false);
+  t("预算用完，也不补 block-end", out8d.some((c) => c.type === "block-end"), false);
+}
 
 console.log();
 console.log(pass + " 通过 / " + fail + " 失败");
