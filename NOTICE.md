@@ -11,7 +11,7 @@
 ## @mrweicodes/dsh-loop-guard
 
 - 协议：MIT
-- 用了什么：周期性判定（`lib/detect.js` 的 `trailingCycle`）
+- 用了什么：周期性判定（`lib/detect.js` 的 `trailingCycle`）、纯推理空转判定（`lib/stall-detector.js` 的 `grams` / `containment` / `LoopDetector`，搬自 1.0.12，算法未改）
 
 两者都是 MIT，允许修改和再分发，保留本说明即可。
 
@@ -21,3 +21,4 @@
 2. `threshold` 默认从 1 改成 3（默认值太敏感，会把思考里的「执行。」这类小结当空转）
 3. 加了连续多轮被打断的升级提醒：不再叫「直接执行」，改成「先落盘、压缩上下文」
 4. 两套判定的顺序：先查表（快）再查周期（严）
+5. 把 loop-guard 的空转判定搬进来，接到轮末续跑上；原插件自带一套提示语与取消逻辑，这里只保留判定，提醒走本仓库统一的续跑通道

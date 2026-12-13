@@ -8,10 +8,10 @@
 | 来源 | 带来什么 |
 |---|---|
 | `dsh-repeat-guard` | 查表判定（短句表）、`agent/turn-stopping` 续跑、设置界面 |
-| `@mrweicodes/dsh-loop-guard` | 周期性判定（完全重复的尾巴） |
-| 本仓库新增 | 思考语言检测、连续多轮升级提醒 |
+| `@mrweicodes/dsh-loop-guard` | 周期性判定（完全重复的尾巴）、纯推理空转判定 |
+| 本仓库新增 | 思考语言检测、连续多轮升级提醒、空转接入轮末续跑 |
 
-## 三套判定
+## 四套判定
 
 ```
 查表      好。执行。继续。好。执行。继续。
@@ -24,9 +24,14 @@
 
 语言      這個 / 整段英文
           不是用简体中文思考
+
+空转      只有思考、没有正文也没有工具调用，连续 3 步
+          内容每次都不一样，上面三套都抓不到
 ```
 
-三套**都跑**，不复用「命中就返回」那种短路——一段思考可能既在复读、又是繁体，两边都该提。**截断只有一次，提醒可以两条**。
+四套**都跑**，不复用「命中就返回」那种短路——一段思考可能既在复读、又是繁体，两边都该提。**截断只有一次，提醒可以两条**。
+
+空转和其他三套不一样：它不截断（一步已经结束，没有可截的），只在轮末推一条提醒、让机器继续跑一步。判定要跨步累计，所以按步记账，不按单次调用内的文本。
 
 ## 语言检查怎么判
 
@@ -44,7 +49,7 @@
 Let me check.                                          放行（太短）
 ```
 
-## 三种提醒
+## 四种提醒
 
 **复读**：
 
@@ -57,6 +62,12 @@ Let me check.                                          放行（太短）
 ```
 上一段思考不是简体中文（繁体/英文），已截断。接下来请用简体中文思考；
 代码、命令、路径、报错原文照抄原文不用翻。
+```
+
+**纯推理空转**：
+
+```
+你连续 N 步只在推理、没有产出（既没有正文也不调用工具）。停止空转，直接执行下一步或把结论落盘。
 ```
 
 **连续多轮被打断**：
@@ -72,7 +83,7 @@ Let me check.                                          放行（太短）
 
 ```sh
 dsh plugin --profile web add \
-  "https://github.com/NANA7MI0/dsh-loop-breaker/releases/download/v1.3.0/dsh-loop-breaker-1.3.0.tgz"
+  "https://github.com/NANA7MI0/dsh-loop-breaker/releases/download/v1.4.0/dsh-loop-breaker-1.4.0.tgz"
 ```
 
 然后重开 App。
@@ -92,6 +103,11 @@ dsh plugin --profile web add \
 | `resumeText` | 见上 | 复读提醒，`{命中}` 会被替换 |
 | `escalateText` | 见上 | 升级提醒，`{次数}` 和 `{命中}` 会被替换 |
 | `langText` | 见上 | 语言提醒，`{类型}` 和 `{命中}` 会被替换 |
+| `maxThinkingSteps` | `3` | 连续多少步只推理、无产出才提醒 |
+| `minReasoningChars` | `2048` | 单步思考短于它不参与空转判定 |
+| `similarityThreshold` | `0.8` | 与上一步思考的包含率达到多少算复述材料，0 关闭 |
+| `maxFires` | `4` | 每个会话最多提醒几次空转 |
+| `stallText` | 见上 | 空转提醒，`{步数}` 会被替换 |
 | `count` | `0` | 累计拦截次数 |
 
 ## 测试
@@ -99,12 +115,16 @@ dsh plugin --profile web add \
 ```sh
 node test.mjs              # 判定逻辑，13 项
 node test-integration.mjs  # 提醒生成，15 项（不需要真实模型流）
+node test-stall.mjs        # 纯推理空转判定，7 项
+node test-latency.mjs      # 截断时机，3 项
 ```
 
 ## 已知误判
 
 `minSpan` 默认 480 字符。如果连续贴了多段完全相同的代码（超过 480 字符），会被判成周期性退化。正常写代码很少这样，真碰到了把 `minSpan` 调大，或者关掉 `cycleEnabled`。
 
+空转只认「本步没有正文、也没有工具调用」。模型在一步里先思考再调工具，仍算有产出，不会触发；一次正常的长时间推理如果跨了好几步、每步都不产出，才可能被提醒，觉得太敏感就把 `maxThinkingSteps` 调大。
+
 ## 来源
 
-判定逻辑来自两个 MIT 协议插件：`dsh-repeat-guard`（查表 + 续跑）、`@mrweicodes/dsh-loop-guard`（周期性）。详见 [NOTICE.md](NOTICE.md)。
+判定逻辑来自两个 MIT 协议插件：`dsh-repeat-guard`（查表 + 续跑）、`@mrweicodes/dsh-loop-guard`（周期性 + 纯推理空转）。详见 [NOTICE.md](NOTICE.md)。
