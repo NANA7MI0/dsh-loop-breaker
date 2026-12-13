@@ -19,7 +19,7 @@ const config = {
   maxPeriod: 160,
   minSpan: 480,
   langCheckEnabled: true,
-  minEnglishLetters: 60,
+  minEnglishLetters: 30,
   escalateAfter: 3,
   resumeText: "你正在重复相同的推理而没有行动（命中：{命中}）。停止空转，直接执行下一步，不要再复述。",
   escalateText: "你已经连续 {次数} 轮被打断。先落盘，再压缩上下文。",

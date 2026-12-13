@@ -6,7 +6,7 @@ const fragments = new Set(DEFAULT_FRAGMENTS.map((f) => f.toLowerCase()));
 const base = {
   fragments, threshold: 3, inlineRepeat: false,
   cycleEnabled: true, maxPeriod: 160, minSpan: 480,
-  langCheckEnabled: true, minEnglishLetters: 60,
+  langCheckEnabled: true, minEnglishLetters: 30,
 };
 
 function check(name, got, want) {
