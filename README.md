@@ -88,6 +88,12 @@ dsh plugin --profile web add \
 
 然后重开 App。
 
+## 设置面板
+
+设置页里有一个「思考拦截」分区（`settings.section`），阈值、周期、语言检查、空转参数、提醒文案和累计次数都能直接改，保存立即生效，不用碰配置文件。
+
+这个分区由 `lib/client.js` 提供，只在 Web 设置页显示（需要 `@deepseek-ai/dsh-client-ui-settings` 外壳）；手机原生界面不显示。
+
 ## 配置
 
 | 键 | 默认 | 说明 |
