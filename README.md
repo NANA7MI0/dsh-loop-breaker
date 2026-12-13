@@ -116,6 +116,7 @@ dsh plugin --profile web add \
 node test.mjs              # 判定逻辑，13 项
 node test-integration.mjs  # 提醒生成，15 项（不需要真实模型流）
 node test-stall.mjs        # 纯推理空转判定，7 项
+node test-stall-integration.mjs  # 空转接线（假流），8 项
 node test-latency.mjs      # 截断时机，3 项
 ```
 
