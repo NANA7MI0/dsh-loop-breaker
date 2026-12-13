@@ -77,6 +77,12 @@ for (const label of ["思考拦截", "连续命中次数", "连续空转步数",
   t("渲染出「" + label + "」", flat.includes(label), true);
 }
 
+// 引擎扫描 dsh.client 时要求 exports["./client"] 指向 bundle，缺了会直接判错。
+const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+t("dsh.client.platform 是 web", pkg.dsh && pkg.dsh.client && pkg.dsh.client.platform, "web");
+t("exports 有 ./client", pkg.exports && pkg.exports["./client"] && pkg.exports["./client"].default, "./lib/client.js");
+t("client 文件存在", fs.existsSync(new URL("./lib/client.js", import.meta.url)), true);
+
 console.log();
 console.log(pass + " 通过 / " + fail + " 失败");
 if (fail > 0) process.exitCode = 1;
