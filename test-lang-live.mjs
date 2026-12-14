@@ -43,10 +43,10 @@ console.log("════ 场景一：英文思考超过门槛 → 应截断 ═
   const r = await run(chunks);
   const last = r.out[r.out.length - 1];
   t("命中了语言", r.hits.map(h => h.kind), ["lang"]);
-  t("最后一块是 finish", last && last.type, "finish");
-  t("finish 原因是 stop", last && last.reason && last.reason.kind, "stop");
-  t("补了 block-end", r.out.some(c => c.type === "block-end"), true);
-  t("排了续跑", r.state.pending.has("s-lang"), true);
+  // 2026-12-14 起语言命中不再切流：切流会让模型永远走不出「被切→再思考→又被切」的环。
+  t("不切流（最后不是 finish）", last && last.type !== "finish", true);
+  t("没有补 block-end", r.out.some(c => c.type === "block-end"), false);
+  t("排了续跑提醒", r.state.pending.has("s-lang"), true);
   console.log("      输出块数 " + r.out.length + "，最后两块 " + JSON.stringify(r.out.slice(-2)));
 }
 
@@ -67,13 +67,14 @@ console.log();
 console.log("════ 场景三：繁体思考 → 应截断 ════");
 {
   const chunks = [
-    { type: "reasoning-delta", index: 0, text: "我先看一下這個文件的結構，" },
-    { type: "reasoning-delta", index: 0, text: "然後決定要改哪裡，這樣比較穩。" },
+    { type: "reasoning-delta", index: 0, text: "我先看一下這個文件的結構與實際情況，" },
+    { type: "reasoning-delta", index: 0, text: "然後決定要改哪裡、怎麼驗證，這樣比較穩妥。" },
+    { type: "reasoning-delta", index: 0, text: "還要確認設定頁面的選項與行為一致。" },
   ];
   const r = await run(chunks);
   const last = r.out[r.out.length - 1];
   t("命中了语言", r.hits.map(h => h.kind), ["lang"]);
-  t("最后是 finish", last && last.type, "finish");
+  t("不切流（最后不是 finish）", last && last.type !== "finish", true);
   console.log("      命中详情 " + JSON.stringify(r.hits));
 }
 

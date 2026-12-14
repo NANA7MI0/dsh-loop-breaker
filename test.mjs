@@ -23,12 +23,13 @@ t("单句空话（threshold=3，不拦）", detectAll("好。", base).map(h => h
 t("连续三次空话", detectAll(["好。", "执行。", "继续。"].join(NL), base).map(h => h.kind), ["fragment"]);
 t("正常中文", detectAll("我先看一下这个文件的结构。", base).map(h => h.kind), []);
 t("中文夹英文", detectAll("用 subagent 派个活，reasoning_effort 传 low。", base).map(h => h.kind), []);
-t("繁体", detectAll("我先看一下這個文件的結構。", base).map(h => h.kind), ["lang"]);
+// 繁体从 2026-12-14 起要过双门槛（≥8 个繁体字且占比 ≥8%），样本相应加长。
+t("繁体", detectAll("我先看一下這個文件的結構與實際情況，然後決定要改哪裡、怎麼驗證。", base).map(h => h.kind), ["lang"]);
 t("纯英文", detectAll("I need to check the file structure first, then decide what to change and make the edits accordingly.", base).map(h => h.kind), ["lang"]);
 
 console.log();
 console.log("── 同时命中（关键）──");
-const both = ["好。", "执行。", "继续。"].join(NL) + NL + "先看一下這個文件的結構，然後決定改哪裡。";
+const both = ["好。", "执行。", "继续。"].join(NL) + NL + "先看一下這個文件的結構與實際情況，然後決定要改哪裡、怎麼驗證、怎麼回滾。";
 t("复读 + 繁体，两个都报", detectAll(both, base).map(h => h.kind), ["fragment", "lang"]);
 
 // 纯英文里的复读：短句表里有 "let me go." / "let me do it."，"ok." 不算

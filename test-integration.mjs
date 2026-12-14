@@ -76,7 +76,7 @@ console.log("      实际文案: " + textOf(a1.pushed[0]));
 
 console.log();
 console.log("════ 场景二：复读 + 繁体，两条都要推 ════");
-const both = ["好。", "执行。", "继续。"].join(NL) + NL + "我先看一下這個文件的結構，然後決定改哪裡。";
+const both = ["好。", "执行。", "继续。"].join(NL) + NL + "我先看一下這個文件的結構與實際情況，然後決定要改哪裡、怎麼驗證、怎麼回滾。";
 const h2 = detectAll(both, config);
 t("检测到 fragment + lang", h2.map((h) => h.kind), ["fragment", "lang"]);
 
