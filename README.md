@@ -113,12 +113,12 @@ dsh plugin --profile web add \
 ### 更新（一键，带版本门）
 
 ```sh
-cd /root/dsh-loop-breaker
-sh update.sh          # 一键更新：先查引擎版本在不在适配范围，再拉代码、按需装依赖
-sh update.sh --check  # 只检查，不动文件
+node scripts/update.mjs            # 一键安装/更新：版本门 → 取最新 Release → 装进 profile
+node scripts/update.mjs --check    # 只检查版本门与最新版，不下载、不安装
+node scripts/update.mjs --profile web   # 指定 profile（默认 web）
 ```
 
-目标是“先看清、再动手”：引擎版本不在适配范围时直接拒绝（退出码 1），不会把不兼容的版本装上来；通过后自动拉代码、按需装依赖，最后提示重启。
+不依赖 git：只要有 node 和 `dsh` 命令就能用。引擎版本不在适配范围时直接拒绝（退出码 1）；已经是最新时只提示、不重复安装；装完提示重启。
 
 ## 设置面板
 

@@ -1,5 +1,9 @@
 # 更新日志
 
+## 1.6.9
+
+- 一键更新脚本在没有 git 的机器上直接失败，而且只更新仓库副本、不进 profile。现在改用 GitHub Release 的 tgz：过版本门后下载最新包并 `dsh plugin add` 装进 profile，不依赖 git；已经是最新时只提示。
+
 ## 1.6.8
 
 - 更新要手动 git pull、装依赖、再重启，容易漏步骤。新增 `update.sh`（或 `node scripts/update.mjs`）：先查引擎版本在不在适配范围，不在就拒绝；有未提交改动也拒绝；通过后自动拉代码、按需装依赖。加 `--check` 只检查不更新。
