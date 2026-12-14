@@ -44,14 +44,37 @@ function readJson(p) { try { return JSON.parse(fs.readFileSync(p, "utf8")); } ca
 
 /** 引擎版本：优先 dsh-base，其次 runtime.json。 */
 function engineVersion() {
-  const home = process.env.DSH_HOME || path.join(process.env.HOME || "/root", ".dsh");
-  for (const p of ["/opt/dsh/node_modules/@deepseek-ai/dsh-base/package.json", path.join(home, "dsh-app", "runtime.json")]) {
+  // 1) 显式指定优先：PC 上布局不同，用户可用 --engine-version 直接给。
+  const flag = args.indexOf("--engine-version");
+  if (flag >= 0 && args[flag + 1]) return String(args[flag + 1]).trim();
+
+  const home = process.env.DSH_HOME || path.join(process.env.HOME || process.env.USERPROFILE || "/root", ".dsh");
+  const candidates = [
+    // Linux / proot
+    "/opt/dsh/node_modules/@deepseek-ai/dsh-base/package.json",
+    // 本机与桌面版共用的运行时记录
+    path.join(home, "dsh-app", "runtime.json"),
+    // Windows 桌面版常见安装位置
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "dsh", "package.json"),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "dsh", "package.json"),
+    process.env.APPDATA && path.join(process.env.APPDATA, "dsh", "package.json"),
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, "dsh", "package.json"),
+  ].filter(Boolean);
+  for (const p of candidates) {
     const j = readJson(p);
     if (!j) continue;
     if (typeof j.version === "string" && /^\d+\.\d+\.\d+/.test(j.version)) return j.version;
     if (j.engine && typeof j.engine.version === "string") return j.engine.version;
   }
   return null;
+}
+
+/** 命令是否存在（PC 上可能没有 dsh）。 */
+function hasCommand(cmd) {
+  try {
+    execFileSync(process.platform === "win32" ? "where" : "which", [cmd], { stdio: "ignore" });
+    return true;
+  } catch { return false; }
 }
 
 const pkg = readJson(path.join(process.cwd(), "package.json")) || readJson(new URL("../package.json", import.meta.url)) || {};
@@ -72,7 +95,8 @@ if (ev) {
     process.exit(1);
   }
 } else {
-  console.warn("⚠ 读不到引擎版本，跳过版本门（继续）");
+  console.warn("⚠ 读不到引擎版本，跳过版本门（继续）。");
+  console.warn("  桌面版/非常规布局可以手动给：node scripts/update.mjs --engine-version 0.2.2-rc.5");
 }
 
 // 查最新 Release。GitHub 对匿名 API 限流很紧（403），有 token 就用 token。
@@ -128,32 +152,70 @@ if (current && tag && cmp(current, tag) === 0) {
   process.exit(0);
 }
 
-// 下载到临时目录
+// 下载到临时目录。PC 上经常撞 502 与 TLS 中间人，这里带重试与明确提示。
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "loop-breaker-"));
 const tgzPath = path.join(tmpDir, asset.name);
 console.log("下载 : " + asset.browser_download_url);
+
+async function download(url, dest, tries = 3) {
+  let lastErr = null;
+  for (let i = 1; i <= tries; i += 1) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": "dsh-loop-breaker-updater" }, redirect: "follow" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      // 502 错误页通常只有几百字节，正常包是几十 KB。
+      if (buf.length < 4096) throw new Error("下载内容过小（" + buf.length + " 字节），多半是错误页");
+      fs.writeFileSync(dest, buf);
+      return buf.length;
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e.message || e);
+      if (/UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT|CERT_HAS_EXPIRED|ERR_TLS/i.test(msg)) {
+        throw new Error("TLS 校验失败（多半是本机代理/杀软在中间人）：用 `node --use-system-ca scripts/update.mjs` 重跑；仍不行就手动下载。" );
+      }
+      if (i < tries) {
+        console.log("  第 " + i + " 次失败（" + msg.slice(0, 60) + "），重试…");
+        await new Promise((r) => setTimeout(r, 1500 * i));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+let dlSize = 0;
 try {
-  const res = await fetch(asset.browser_download_url, { headers: { "User-Agent": "dsh-loop-breaker-updater" } });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(tgzPath, buf);
-  console.log("  已下载 " + Math.round(buf.length / 1024) + " KB → " + tgzPath);
+  dlSize = await download(asset.browser_download_url, tgzPath);
+  console.log("  已下载 " + Math.round(dlSize / 1024) + " KB → " + tgzPath);
 } catch (e) {
-  console.error("✖ 下载失败：" + String(e.message || e).slice(0, 120));
+  console.error("✖ 下载失败：" + String(e.message || e).slice(0, 200));
+  console.error("  手动下载：" + asset.browser_download_url);
+  console.error("  然后按下面的方式安装（取决于你的环境）：");
+  console.error("    有 dsh 命令： dsh plugin --profile " + PROFILE + " add <tgz 路径>");
+  console.error("    桌面版 GUI：在插件页用「从文件安装」，选中刚下载的 tgz");
   process.exit(1);
 }
 
-// 装进 profile
+// 装进 profile。PC 桌面版没有 dsh 命令，这时保留 tgz 并给出手动步骤。
+if (!hasCommand("dsh")) {
+  console.log("");
+  console.log("ℹ 本机没有 dsh 命令（桌面版一般是 GUI 管插件）。");
+  console.log("  包已下好：" + tgzPath);
+  console.log("  请在桌面版「插件 → 从文件安装」里选中它，或把路径复制出来手动装。");
+  process.exit(0);
+}
+
 try {
   console.log("安装 : dsh plugin --profile " + PROFILE + " add " + tgzPath);
   execFileSync("dsh", ["plugin", "--profile", PROFILE, "add", tgzPath], { stdio: "inherit" });
 } catch (e) {
   console.error("✖ 安装失败：" + String(e.message || e).slice(0, 200));
+  console.error("  包留在这里：" + tgzPath);
   console.error("  可手动执行：dsh plugin --profile " + PROFILE + " add " + tgzPath);
   process.exit(1);
-} finally {
-  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* 清不掉无害 */ }
 }
+
+try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* 清不掉无害 */ }
 
 console.log("");
 console.log("✓ 安装完成。重开 App（或让宿主重载插件）后生效。");
