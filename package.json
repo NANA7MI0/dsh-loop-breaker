@@ -1,6 +1,6 @@
 {
   "name": "dsh-loop-breaker",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "DSH 思考复读拦截：思考段出现退化短句或周期性循环时从流内部切断，并推一条强硬指令让模型直接执行",
   "type": "module",
   "main": "lib/index.js",
@@ -35,7 +35,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.1-0 <0.3.0-0"
+    "dsh": ">=0.2.1-0 <0.4.0-0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.5",
