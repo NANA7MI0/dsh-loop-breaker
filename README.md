@@ -110,6 +110,18 @@ dsh plugin --profile web add \
 
 然后重开 App。
 
+### 更新（一键，带版本门）
+
+```sh
+cd /root/dsh-loop-breaker
+sh update.sh          # 一键更新：先查引擎版本在不在适配范围，再拉代码、按需装依赖
+sh update.sh --check  # 只检查，不动文件
+```
+
+- **版本门**：当前引擎不在 `engines.dsh` 范围里会直接拒绝（退出码 1），不会把不兼容的版本装上来；
+- **未提交改动**：仓库有改动也会拒绝，免得 `git pull` 覆盖你的修改；
+- 通过后自动 `git pull --ff-only`，依赖有更新才跑 `npm install`，最后提示重启。
+
 ## 设置面板
 
 设置页里有一个「思考拦截」分区（`settings.section`），阈值、周期、语言检查、空转参数、提醒文案和累计次数都能直接改，保存立即生效，不用碰配置文件。
