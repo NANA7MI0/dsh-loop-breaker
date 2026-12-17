@@ -59,6 +59,8 @@
 
 **纯英文**：先剥掉代码块、行内代码、URL、路径、带扩展名的文件名，剩下一个汉字都没有、字母超过 30 个（约 6 个词）。
 
+**豁免**：名单 `langExemptModels` 里的模型不查思考语言（默认只有本机部署的 `qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs`——小模型没法用中文思考）；云端千问 API（provider `qwen` 等）照检。写法：`provider/model`（精确到该模型）、`provider/*`（整组 provider）、裸 `model`（只按模型名匹配，任意 provider 下同名模型）；比较时大小写与首尾空白不敏感，缺 provider 或 model 时不豁免。
+
 所以这些都不误伤：
 
 ```
@@ -138,6 +140,7 @@ node scripts/update.mjs --profile web   # 指定 profile（默认 web）
 | `minSpan` | `480` | 至少重复多长跨度才算循环 |
 | `langCheckEnabled` | `true` | 思考语言检查，false 关掉 |
 | `minEnglishLetters` | `30` | 纯英文判定门槛（剥掉代码后的字母数，30 约 6 个词） |
+| `langExemptModels` | `["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"]` | 豁免思考语言检查的模型：`provider/model` 精确、`provider/*` 整组、裸 `model` 只按模型名匹配；大小写与首尾空白不敏感，缺 provider 或 model 不豁免；默认只豁免本地 Qwen4-35B（Sakura），云端千问 API 照检 |
 | `resumeText` | 见上 | 复读提醒，`{命中}` 会被替换 |
 | `escalateText` | 见上 | 升级提醒，`{次数}` 和 `{命中}` 会被替换 |
 | `langText` | 见上 | 语言提醒，`{类型}` 和 `{命中}` 会被替换 |
@@ -166,19 +169,19 @@ node scripts/analyze.mjs <DSH_HOME> # 指定目录
 ## 测试
 
 ```sh
-node test.mjs                    # 判定逻辑，28 项
+node test.mjs                    # 判定逻辑，43 项
 node test-integration.mjs        # 提醒生成与跨调用截断，33 项（不需要真实模型流）
 node test-stall.mjs              # 纯推理空转判定，7 项
 node test-stall-integration.mjs  # 空转接线（假流），8 项
 node test-latency.mjs            # 截断时机，3 项
-node test-lang-live.mjs          # 语言拦截（假流），12 项
+node test-lang-live.mjs          # 语言拦截（假流），24 项
 node test-escalate-live.mjs      # 连续多轮升级（假流），8 项
 node test-text-live.mjs          # 正文刷屏（假流），10 项
 node test-analysis.mjs           # 离线分析器，7 项
-node test-client.mjs             # 设置面板，20 项
+node test-client.mjs             # 设置面板，27 项
 ```
 
-全量 136 项。
+全量 170 项。
 
 ## 已知误判
 

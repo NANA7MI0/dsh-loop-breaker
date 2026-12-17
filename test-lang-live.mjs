@@ -1,9 +1,11 @@
 // 语言拦截的流层测试：假流模拟模型思考，验证「判英文 → 截断 → 补 finish」整条路径。
 import { createStreamGuard } from "./lib/stream-guard.js";
+import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
 
 const config = {
   fragments: new Set(), threshold: 3, inlineRepeat: false, cycleEnabled: true,
   maxPeriod: 160, minSpan: 480, langCheckEnabled: true, minEnglishLetters: 30,
+  langExemptModels: ["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"],
   escalateAfter: 3, resumeText: "复读:{命中}", escalateText: "升级:{次数}", langText: "语言:{类型}",
   resumeSummary: "已打断思考循环", escalateSummary: "已打断多次", langSummary: "已打断非中文思考",
   maxThinkingSteps: 3, minReasoningChars: 2048, similarityThreshold: 0.8, maxFires: 4,
@@ -23,13 +25,15 @@ function freshState() {
 }
 async function* source(chunks) { for (const c of chunks) yield c; }
 
-async function run(chunks) {
-  const state = freshState();
+async function runOn(state, sid, chunks, opts = {}, cfg = config) {
   const hits = [];
-  const guard = createStreamGuard(state, () => config, () => {}, (sid, h) => hits.push(...h));
+  const guard = createStreamGuard(state, () => cfg, () => {}, (sid2, h) => hits.push(...h));
   const out = [];
-  for await (const c of guard({ sessionId: "s-lang" }, () => source(chunks))) out.push(c);
+  for await (const c of guard({ sessionId: sid, ...opts }, () => source(chunks))) out.push(c);
   return { out, state, hits };
+}
+async function run(chunks, opts = {}, cfg = config) {
+  return runOn(freshState(), "s-lang", chunks, opts, cfg);
 }
 
 console.log("════ 场景一：英文思考超过门槛 → 应截断 ════");
@@ -88,6 +92,85 @@ console.log("════ 场景四：中文思考 → 不截断 ════");
   const r = await run(chunks);
   t("没命中", r.hits.length, 0);
   t("没有 finish", r.out.some(c => c.type === "finish"), false);
+}
+
+console.log();
+console.log("════ 场景五：本地千问（qwen4-sakura）→ 豁免语言检查，不拦 ════");
+{
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const r = await run(chunks, { provider: "qwen4-sakura", model: "qwen4-35b-a3b-ud-iq3_xxs" });
+  t("没命中语言", r.hits.length, 0);
+  t("没排提醒", r.state.pending.has("s-lang"), false);
+  t("原样透传（4 块）", r.out.length, 4);
+  t("没有补 finish", r.out.some(c => c.type === "finish"), false);
+}
+
+console.log();
+console.log("════ 场景六：云端千问（qwen）同模型名 → 照拦 ════");
+{
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const r = await run(chunks, { provider: "qwen", model: "qwen4-35b-a3b-ud-iq3_xxs" });
+  t("命中了语言", r.hits.map(h => h.kind), ["lang"]);
+  t("排了提醒", r.state.pending.has("s-lang"), true);
+}
+
+console.log();
+console.log("════ 场景七：豁免模型下，查表复读仍截断 ════");
+{
+  // 复读不归语言检查管：即使这个模型豁免了语言，三行「好。/执行。/继续。」照样要被查表拦下。
+  const repCfg = { ...config, fragments: new Set(DEFAULT_FRAGMENTS.map((f) => f.toLowerCase())) };
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this step.\n" },
+    { type: "reasoning-delta", index: 0, text: "好。\n" },
+    { type: "reasoning-delta", index: 0, text: "执行。\n" },
+    { type: "reasoning-delta", index: 0, text: "继续。\n" },
+    { type: "reasoning-delta", index: 0, text: "still going in English here." },
+  ];
+  const r = await run(chunks, { provider: "qwen4-sakura", model: "qwen4-35b-a3b-ud-iq3_xxs" }, repCfg);
+  t("命中含 fragment（没被豁免掉）", r.hits.some((h) => h.kind === "fragment"), true);
+  t("没有因英文报 lang", r.hits.some((h) => h.kind === "lang"), false);
+  t("截断了（补了 finish）", r.out.some((c) => c.type === "finish"), true);
+}
+
+console.log();
+console.log("════ 场景八：豁免模型下，纯推理空转仍提醒 ════");
+{
+  const st = freshState();
+  const stCfg = { ...config, minReasoningChars: 10, maxThinkingSteps: 3 };
+  const opts = { provider: "qwen4-sakura", model: "qwen4-35b-a3b-ud-iq3_xxs" };
+  const texts = [
+    "先确认当前状态，再决定下一步做什么，这里没有重复的句子。",
+    "检查一下输入参数的范围，然后看看输出格式对不对，再动手。",
+    "把刚才的结论和实测结果对一下，确认没有遗漏，再继续推进。",
+  ];
+  for (const text of texts) {
+    await runOn(st, "s-ex-stall", [{ type: "reasoning-delta", index: 0, text }], opts, stCfg);
+  }
+  t("记了空转", st.stallHits.get("s-ex-stall"), "reasoning-only");
+  t("排了提醒", st.pending.has("s-ex-stall"), true);
+}
+
+console.log();
+console.log("════ 场景九：豁免模型下，正文刷屏仍截断 ════");
+{
+  const unit = "这一句是正文里反复刷屏的内容，用来模拟模型卡在同一个说法上不断重复输出。" +
+    "正常情况下不会出现这么长的一段完全一样的文字，所以它被判定为刷屏是合理的。";
+  const spam = (unit + "补充一句让单段超过门槛，确保周期判定有机会启动。").repeat(5);
+  const chunks = [];
+  for (let i = 0; i < spam.length; i += 80) chunks.push({ type: "text-delta", index: 0, text: spam.slice(i, i + 80) });
+  const r = await run(chunks, { provider: "qwen4-sakura", model: "qwen4-35b-a3b-ud-iq3_xxs" }, { ...config, maxPeriod: 512, textRepeatEnabled: true, textRepeatSummary: "已打断正文刷屏" });
+  t("命中 cycle", r.hits.some((h) => h.kind === "cycle"), true);
+  t("截断了（补了 finish）", r.out.some((c) => c.type === "finish"), true);
 }
 
 console.log();

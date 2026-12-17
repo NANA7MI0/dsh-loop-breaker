@@ -3,9 +3,15 @@ import fs from "node:fs";
 
 const code = fs.readFileSync(new URL("./lib/client.js", import.meta.url), "utf8");
 
+// 假 React：useState 的 setter 跨渲染保留（用来验证「改草稿 → 点保存」这条链路）；useEffect 直接跑。
+const hookState = { values: [], cursor: 0 };
 const React = {
   createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-  useState: (init) => [typeof init === "function" ? init() : init, () => {}],
+  useState: (init) => {
+    const i = hookState.cursor++;
+    if (!(i in hookState.values)) hookState.values[i] = typeof init === "function" ? init() : init;
+    return [hookState.values[i], (v) => { hookState.values[i] = typeof v === "function" ? v(hookState.values[i]) : v; }];
+  },
   useEffect: (fn) => { fn(); },
 };
 
@@ -33,14 +39,15 @@ t("注入两个服务", mod.inject.join(","), "slots,configForms");
 
 const value = {
   threshold: 3, maxPeriod: 160, minSpan: 480, escalateAfter: 3,
-  langCheckEnabled: true, minEnglishLetters: 30,
+  langCheckEnabled: true, minEnglishLetters: 30, langExemptModels: ["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"],
   maxThinkingSteps: 3, minReasoningChars: 2048, similarityThreshold: 0.8, maxFires: 4,
   resumeText: "复读", langText: "语言", stallText: "空转", count: 7,
 };
+const setCalls = [];
 const form = {
   getSnapshot: () => ({ status: "ready", value }),
   subscribe: () => () => {},
-  set: () => Promise.resolve(),
+  set: (k, v) => { setCalls.push([k, v]); return Promise.resolve(); },
 };
 
 const registered = [];
@@ -71,11 +78,31 @@ t("带 inject 面", typeof registered[0].meta.inject, "function");
 const face = registered[0].meta.inject();
 t("面里有 form", face.form === form, true);
 
+hookState.cursor = 0;
 const tree = registered[0].comp(face);
 const flat = JSON.stringify(tree);
-for (const label of ["思考拦截", "连续命中次数", "连续空转步数", "语言检查", "复读提醒", "累计拦截次数"]) {
+for (const label of ["思考拦截", "连续命中次数", "连续空转步数", "语言检查", "语言豁免的模型", "纯英文门槛", "复读提醒", "累计拦截次数"]) {
   t("渲染出「" + label + "」", flat.includes(label), true);
 }
+t("渲染出语言豁免名单条目", flat.includes("qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"), true);
+t("豁免输入框有像样的占位提示", flat.includes("如 qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"), true);
+
+// 改草稿 → 点保存 → 应把新名单写回 form（验证 cur / put / save 这条链路对新字段生效）
+const findEls = (node, pred, out = []) => {
+  if (!node || typeof node !== "object") return out;
+  if (pred(node)) out.push(node);
+  for (const c of node.children || []) findEls(c, pred, out);
+  return out;
+};
+const exemptRow = findEls(tree, (n) => n.props && n.props.label === "语言豁免的模型")[0];
+t("找到语言豁免控件", !!exemptRow, true);
+exemptRow.props.onChange(["新provider/新模型"]);
+hookState.cursor = 0;
+const tree2 = registered[0].comp(face);
+const saveBtn = findEls(tree2, (n) => n.type === "button" && Array.isArray(n.children) && n.children.includes("保存"))[0];
+t("改草稿后出现保存按钮", !!saveBtn, true);
+await saveBtn.props.onClick();
+t("保存时写回 langExemptModels", setCalls.some(([k, v]) => k === "langExemptModels" && JSON.stringify(v) === JSON.stringify(["新provider/新模型"])), true);
 
 // 引擎扫描 dsh.client 时要求 exports["./client"] 指向 bundle，缺了会直接判错。
 const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));

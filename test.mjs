@@ -1,6 +1,7 @@
 import { detectAll, detect, DEFAULT_FRAGMENTS } from "./lib/detect.js";
 import { CrossCallDetector } from "./lib/cross-call.js";
 import { markHit, settleRound } from "./lib/resume.js";
+import { isLangExempt } from "./lib/thinking-lang.js";
 
 const NL = String.fromCharCode(10);
 const fragments = new Set(DEFAULT_FRAGMENTS.map((f) => f.toLowerCase()));
@@ -126,6 +127,25 @@ t("第 1 轮 → 1", settleRound(state, "s1"), 1);
 markHit(state, "s1", [{ kind: "lang", lang: { kind: "traditional", sample: "這" } }]);
 t("第 2 轮 → 2", settleRound(state, "s1"), 2);
 t("第 3 轮没命中 → 0", settleRound(state, "s1"), 0);
+
+console.log();
+console.log("── 语言检查豁免（本地模型）──");
+const EXEMPT = ["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"];
+t("精确命中 provider/model → 豁免", isLangExempt("qwen4-sakura", "qwen4-35b-a3b-ud-iq3_xxs", EXEMPT), true);
+t("云端 qwen 同模型名 → 不豁免", isLangExempt("qwen", "qwen4-35b-a3b-ud-iq3_xxs", EXEMPT), false);
+t("provider/* → 整组豁免", isLangExempt("qwen4-sakura", "别的模型", ["qwen4-sakura/*"]), true);
+t("裸 model 名 → 任意 provider 下同名模型", isLangExempt("任意provider", "qwen4-35b-a3b-ud-iq3_xxs", ["qwen4-35b-a3b-ud-iq3_xxs"]), true);
+t("裸 provider 名不再整组豁免（要写 /*）", isLangExempt("qwen4-sakura", "别的模型", ["qwen4-sakura"]), false);
+t("裸名不跟 provider 互配", isLangExempt("gpt-4", "别的模型", ["gpt-4"]), false);
+t("大小写/首尾空白归一", isLangExempt(" Qwen4-Sakura ", "QWEN4-35B-A3B-UD-IQ3_XXS", ["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"]), true);
+t("Set 入参也归一（大小写/空白）", isLangExempt("qwen4-sakura", "qwen4-35b-a3b-ud-iq3_xxs", new Set([" Qwen4-Sakura/QWEN4-35B-A3B-UD-IQ3_XXS "])), true);
+t("含斜杠的 model 名：a/b/c 精确命中", isLangExempt("a", "b/c", ["a/b/c"]), true);
+t("含斜杠的 model 名：a/b + c 不命中", isLangExempt("a/b", "c", ["a/b/c"]), false);
+t("空名单 → 不豁免", isLangExempt("qwen4-sakura", "qwen4-35b-a3b-ud-iq3_xxs", []), false);
+t("缺 provider（裸 model 名单）→ 不豁免", isLangExempt(undefined, "qwen4-35b-a3b-ud-iq3_xxs", ["qwen4-35b-a3b-ud-iq3_xxs"]), false);
+t("缺 provider（精确名单）→ 不豁免", isLangExempt(undefined, "qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs", EXEMPT), false);
+t("缺 model → 不豁免", isLangExempt("qwen4-sakura", undefined, ["qwen4-sakura/*"]), false);
+t("名单未定义（旧配置）→ 不豁免", isLangExempt("qwen4-sakura", "qwen4-35b-a3b-ud-iq3_xxs", undefined), false);
 
 console.log();
 console.log(pass + " 通过 / " + fail + " 失败");
