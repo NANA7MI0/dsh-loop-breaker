@@ -84,8 +84,8 @@ Let me check.                                          放行（太短）
 **语言不对**：
 
 ```
-上一段思考不是简体中文（繁体/英文），已截断。接下来请用简体中文思考；
-代码、命令、路径、报错原文照抄原文不用翻。
+【思考语言强制要求】上一段思考不是中文（繁体/英文）。接下来强制用简体中文思考，不许用英文或繁体；
+代码、命令、路径、报错原文照抄原文，其他不用翻。
 ```
 
 **纯推理空转**：
@@ -174,14 +174,14 @@ node test-integration.mjs        # 提醒生成与跨调用截断，33 项（不
 node test-stall.mjs              # 纯推理空转判定，7 项
 node test-stall-integration.mjs  # 空转接线（假流），8 项
 node test-latency.mjs            # 截断时机，3 项
-node test-lang-live.mjs          # 语言拦截（假流），24 项
+node test-lang-live.mjs          # 语言拦截（假流），41 项
 node test-escalate-live.mjs      # 连续多轮升级（假流），8 项
 node test-text-live.mjs          # 正文刷屏（假流），10 项
 node test-analysis.mjs           # 离线分析器，7 项
 node test-client.mjs             # 设置面板，27 项
 ```
 
-全量 170 项。
+全量 187 项。
 
 ## 已知误判
 

@@ -1,5 +1,5 @@
 // 语言拦截的流层测试：假流模拟模型思考，验证「判英文 → 截断 → 补 finish」整条路径。
-import { createStreamGuard } from "./lib/stream-guard.js";
+import { createStreamGuard, makeLangAssembleHandler } from "./lib/stream-guard.js";
 import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
 
 const config = {
@@ -171,6 +171,89 @@ console.log("════ 场景九：豁免模型下，正文刷屏仍截断 �
   const r = await run(chunks, { provider: "qwen4-sakura", model: "qwen4-35b-a3b-ud-iq3_xxs" }, { ...config, maxPeriod: 512, textRepeatEnabled: true, textRepeatSummary: "已打断正文刷屏" });
   t("命中 cycle", r.hits.some((h) => h.kind === "cycle"), true);
   t("截断了（补了 finish）", r.out.some((c) => c.type === "finish"), true);
+}
+
+console.log();
+console.log("════ 场景十：语言提醒走 system-prompt/assemble，不碰被冻结的 options ════");
+{
+  const state = freshState();
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const r = await runOn(state, "s-lang", chunks);
+  t("记了待注入提醒", (r.state.langHint instanceof Map) && r.state.langHint.get("s-lang") === "语言:英文", true);
+  t("pending 里兜底排队", r.state.pending.has("s-lang"), true);
+  const h = makeLangAssembleHandler(state);
+  const assembled = { sections: [{ name: "sys", order: 0, text: "x" }], contexts: [], variables: {} };
+  const out = await h(assembled, { session: { id: "s-lang" } });
+  t("系统提示多了一段提醒", out.sections.length === 2 && out.sections[1].text === "语言:英文" && out.sections[1].interpolate === false, true);
+  const guard = createStreamGuard(state, () => config, () => {}, () => {});
+  const opts2 = Object.freeze({ sessionId: "s-lang", messages: Object.freeze([{ role: "user", content: [{ type: "text", text: "上文" }] }]) });
+  let threw = false;
+  try { for await (const c of guard(opts2, () => source([]))) { /* 空流 */ } } catch { threw = true; }
+  t("冻结的 options 不炸", threw, false);
+  t("请求进来后清掉 hint 与 pending", r.state.langHint.has("s-lang") || r.state.pending.has("s-lang"), false);
+  t("仍然记了命中", r.hits.map(h => h.kind), ["lang"]);
+}
+
+console.log();
+console.log("════ 场景十一：英文思考后本步已有正文回复 → 不提醒 ════");
+{
+  const state = freshState();
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "text-delta", index: 0, text: "已经回复完了。" },
+  ];
+  const r = await runOn(state, "s-reply", chunks);
+  t("不记待注入提醒", (r.state.langHint instanceof Map) && r.state.langHint.has("s-reply"), false);
+  t("不排 pending", r.state.pending.has("s-reply"), false);
+}
+
+console.log();
+console.log("════ 场景十二：同一轮连续 3 步英文 → 第 3 步当场切流，计数归零 ════");
+{
+  const state = freshState();
+  const en = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const r1 = await runOn(state, "s-streak", en);
+  const r2 = await runOn(state, "s-streak", en);
+  const r3 = await runOn(state, "s-streak", en);
+  t("前两步没切流", r1.out.some(c => c.type === "finish") || r2.out.some(c => c.type === "finish"), false);
+  t("第 3 步切流（补了 finish）", r3.out.some(c => c.type === "finish"), true);
+  t("第 3 步排了提醒", r3.state.pending.has("s-streak"), true);
+  t("第 3 步记了下一步的系统提示提醒", r3.state.langHint.get("s-streak") === "语言:英文", true);
+  t("计数归零", r3.state.langStreak.get("s-streak"), 0);
+}
+
+console.log();
+console.log("════ 场景十三：中间夹一步中文思考 → 连续计数清零，不触发保底 ════");
+{
+  const state = freshState();
+  const en = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const zh = [{ type: "reasoning-delta", index: 0, text: "这是一段正常的中文思考，用来把连续英文的计数打断。" }];
+  await runOn(state, "s-reset", en);
+  await runOn(state, "s-reset", en);
+  const rz = await runOn(state, "s-reset", zh);
+  const afterZh = rz.state.langStreak.get("s-reset");
+  const r3 = await runOn(state, "s-reset", en);
+  t("中文一步不命中语言", rz.hits.length, 0);
+  t("中文一步把计数清零", afterZh, 0);
+  t("再英文一步也不切流", r3.out.some(c => c.type === "finish"), false);
+  t("计数回到 1", r3.state.langStreak.get("s-reset"), 1);
 }
 
 console.log();
