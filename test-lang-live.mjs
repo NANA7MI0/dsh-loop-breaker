@@ -1,6 +1,7 @@
 // 语言拦截的流层测试：假流模拟模型思考，验证「判英文 → 截断 → 补 finish」整条路径。
 import { createStreamGuard, makeLangAssembleHandler } from "./lib/stream-guard.js";
 import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
+import { detectThinkingLanguage } from "./lib/thinking-lang.js";
 
 const config = {
   fragments: new Set(), threshold: 3, inlineRepeat: false, cycleEnabled: true,
@@ -254,6 +255,53 @@ console.log("════ 场景十三：中间夹一步中文思考 → 连续�
   t("中文一步把计数清零", afterZh, 0);
   t("再英文一步也不切流", r3.out.some(c => c.type === "finish"), false);
   t("计数回到 1", r3.state.langStreak.get("s-reset"), 1);
+}
+
+console.log();
+console.log("════ 场景十四：中英混杂思考（夹整句英文）→ 命中语言 ════");
+{
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "我先梳理一下现在的逻辑，然后决定怎么改。" },
+    { type: "reasoning-delta", index: 0, text: "The current guard only detects a fully English block, so we should add a mixed language check before the next turn. " },
+  ];
+  const r = await run(chunks);
+  t("命中了语言", r.hits.map(h => h.kind), ["lang"]);
+  t("类型是中英混杂", r.hits[0] && r.hits[0].lang && r.hits[0].lang.kind, "mixed");
+  t("不切流（最后不是 finish）", r.out[r.out.length - 1] && r.out[r.out.length - 1].type !== "finish", true);
+}
+
+console.log();
+console.log("════ 场景十五：中文思考夹少量英文术语 → 不命中 ════");
+{
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "这里用 subagent 派个活，reasoning_effort 传 low，provider 和 model 一起给；再检查 loop-breaker 的检测有没有误伤中文术语。" },
+  ];
+  const r = await run(chunks);
+  t("没命中", r.hits.length, 0);
+}
+
+console.log();
+console.log("════ 场景十六：中文里英文术语堆太多（占比过半）→ 命中中英混杂 ════");
+{
+  const chunks = [
+    { type: "reasoning-delta", index: 0, text: "先改 provider、model、reasoning、effort、session、token、storage、config、plugin、profile、message、content、schema、version、context、prompt。" },
+  ];
+  const r = await run(chunks);
+  t("命中了语言", r.hits.map(h => h.kind), ["lang"]);
+  t("类型是中英混杂", r.hits[0] && r.hits[0].lang && r.hits[0].lang.kind, "mixed");
+}
+
+console.log();
+console.log("════ 场景十七：只靠「连续英文词串」门槛命中（拉丁字母不到 60）════");
+{
+  const sample = "我先看一下这个问题，The check fails because the guard is wrong, 所以要改。";
+  const direct = detectThinkingLanguage(sample, 30);
+  t("直接判定为中英混杂", direct && direct.kind, "mixed");
+  t("连续英文词数是 8", direct && direct.words, 8);
+  t("连续英文字母数是 35", direct && direct.letters, 35);
+  const r = await run([{ type: "reasoning-delta", index: 0, text: sample }]);
+  t("流层命中了语言", r.hits.map(h => h.kind), ["lang"]);
+  t("类型是中英混杂", r.hits[0] && r.hits[0].lang && r.hits[0].lang.kind, "mixed");
 }
 
 console.log();

@@ -37,9 +37,9 @@ t("复读 + 繁体，两个都报", detectAll(both, base).map(h => h.kind), ["fr
 const both2 = ("Let me go." + NL).repeat(4) + "I need to check the file structure first, then decide what to change and make the edits accordingly.";
 t("英文复读 + 纯英文，两个都报", detectAll(both2, base).map(h => h.kind), ["fragment", "lang"]);
 
-// 中文复读 + 英文长段：语言部分混了中文，不算纯英文，只报复读
+// 中文复读 + 英文长段：混了中文但夹着整句英文，按中英混杂报语言
 const both3 = ["好。", "执行。", "继续。"].join(NL) + NL + "I need to check the file structure first, then decide what to change and make the edits accordingly.";
-t("中文复读 + 英文长段（混了中文，只报复读）", detectAll(both3, base).map(h => h.kind), ["fragment"]);
+t("中文复读 + 英文长段（中英混杂，两个都报）", detectAll(both3, base).map(h => h.kind), ["fragment", "lang"]);
 
 console.log();
 console.log("── 兼容旧接口 ──");
