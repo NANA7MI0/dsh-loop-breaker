@@ -57,13 +57,13 @@
 
 **繁体**：只收「简体写法与它完全不同」的字。我、面、本、行、理、果、示、能、限、出、常、案、系、端、硬、置、功、泛、更、新、升、版这些简繁同形的一个都不收——第一版收了它们，简体文本全被误伤。
 
-**纯英文**：先剥掉代码块、行内代码、URL、路径、带扩展名的文件名，剩下一个汉字都没有、字母超过 30 个（约 6 个词）。
+**纯英文**：先剥掉代码块、行内代码、URL、路径（含 `~/`、`./`、`../` 开头的）、带扩展名的文件名，剩下一个汉字都没有、字母超过 30 个（约 6 个词）。
 
 **中英混杂**：同样先剥掉代码等，剩下的文字里汉字和英文都有，满足任一条就命中：
-- 连续英文词串至少 6 个词、合计至少 30 个字母（夹了一整句英文）；
+- 连续英文词串至少 8 个词、合计至少 40 个字母（夹了一整句英文）；
 - 拉丁字母 ÷（拉丁字母 + 汉字 × 2）达到 0.55，且拉丁字母不少于 60（英文占比过半）。
 
-中文里夹几个术语（subagent、reasoning_effort、provider 这类）不算混杂，不命中。
+中文里夹几个术语（subagent、reasoning_effort、provider 这类）或一串带路径的文件名，不算混杂，不命中。
 
 **豁免**：名单 `langExemptModels` 里的模型不查思考语言（默认只有本机部署的 `qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs`——小模型没法用中文思考）；云端千问 API（provider `qwen` 等）照检。写法：`provider/model`（精确到该模型）、`provider/*`（整组 provider）、裸 `model`（只按模型名匹配，任意 provider 下同名模型）；比较时大小写与首尾空白不敏感，缺 provider 或 model 时不豁免。
 
@@ -181,14 +181,14 @@ node test-integration.mjs        # 提醒生成与跨调用截断，33 项（不
 node test-stall.mjs              # 纯推理空转判定，7 项
 node test-stall-integration.mjs  # 空转接线（假流），8 项
 node test-latency.mjs            # 截断时机，3 项
-node test-lang-live.mjs          # 语言拦截（假流），52 项
+node test-lang-live.mjs          # 语言拦截（假流），55 项
 node test-escalate-live.mjs      # 连续多轮升级（假流），8 项
 node test-text-live.mjs          # 正文刷屏（假流），10 项
 node test-analysis.mjs           # 离线分析器，7 项
 node test-client.mjs             # 设置面板，27 项
 ```
 
-全量 198 项。
+全量 201 项。
 
 ## 已知误判
 

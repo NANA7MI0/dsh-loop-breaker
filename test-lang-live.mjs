@@ -1,7 +1,7 @@
 // 语言拦截的流层测试：假流模拟模型思考，验证「判英文 → 截断 → 补 finish」整条路径。
 import { createStreamGuard, makeLangAssembleHandler } from "./lib/stream-guard.js";
 import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
-import { detectThinkingLanguage } from "./lib/thinking-lang.js";
+import { detectThinkingLanguage, stripNonProse } from "./lib/thinking-lang.js";
 
 const config = {
   fragments: new Set(), threshold: 3, inlineRepeat: false, cycleEnabled: true,
@@ -294,14 +294,25 @@ console.log("════ 场景十六：中文里英文术语堆太多（占比
 console.log();
 console.log("════ 场景十七：只靠「连续英文词串」门槛命中（拉丁字母不到 60）════");
 {
-  const sample = "我先看一下这个问题，The check fails because the guard is wrong, 所以要改。";
+  const sample = "先看一下这段日志：Check the file path and then run the test now please，再决定要不要改。";
   const direct = detectThinkingLanguage(sample, 30);
   t("直接判定为中英混杂", direct && direct.kind, "mixed");
-  t("连续英文词数是 8", direct && direct.words, 8);
-  t("连续英文字母数是 35", direct && direct.letters, 35);
+  t("连续英文词数是 11", direct && direct.words, 11);
+  t("连续英文字母数是 42", direct && direct.letters, 42);
   const r = await run([{ type: "reasoning-delta", index: 0, text: sample }]);
   t("流层命中了语言", r.hits.map(h => h.kind), ["lang"]);
   t("类型是中英混杂", r.hits[0] && r.hits[0].lang && r.hits[0].lang.kind, "mixed");
+}
+
+console.log();
+console.log("════ 场景十八：中文夹技术词和 ~/ 路径 → 不误伤 ════");
+{
+  const sample = "我要看当前会话的持久化目录（session-e525c61b）。上面的 bash grep 因引号错误失败（错误：unterminated double quote）。改用 Python 脚本读 json 并查找字符串更安全。另外，这个会话事件文件在 ~/.dsh/sessions/--root-workspace--/session-e525c61b- 里面。";
+  const direct = detectThinkingLanguage(sample, 30);
+  t("直接判定不命中", direct, null);
+  t("~/ 路径被剥离", stripNonProse("看 ~/.dsh/sessions/--root-workspace--/x 里的内容").includes("sessions"), false);
+  const r = await run([{ type: "reasoning-delta", index: 0, text: sample }]);
+  t("流层不命中", r.hits.length, 0);
 }
 
 console.log();
