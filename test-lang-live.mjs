@@ -2,6 +2,8 @@
 import { createStreamGuard, makeLangAssembleHandler } from "./lib/stream-guard.js";
 import { DEFAULT_FRAGMENTS } from "./lib/detect.js";
 import { detectThinkingLanguage, stripNonProse } from "./lib/thinking-lang.js";
+import { createRuntime } from "./lib/config.js";
+import { createLangGateTool } from "./lib/lang-gate-tool.js";
 
 const config = {
   fragments: new Set(), threshold: 3, inlineRepeat: false, cycleEnabled: true,
@@ -216,7 +218,7 @@ console.log("════ 场景十一：英文思考后本步已有正文回复
 }
 
 console.log();
-console.log("════ 场景十二：同一轮连续 3 步英文 → 第 3 步当场切流，计数归零 ════");
+console.log("════ 场景十二：同一轮连续 2 步英文 → 第 2 步当场切流，计数归零 ════");
 {
   const state = freshState();
   const en = [
@@ -227,12 +229,11 @@ console.log("════ 场景十二：同一轮连续 3 步英文 → 第 3 �
   ];
   const r1 = await runOn(state, "s-streak", en);
   const r2 = await runOn(state, "s-streak", en);
-  const r3 = await runOn(state, "s-streak", en);
-  t("前两步没切流", r1.out.some(c => c.type === "finish") || r2.out.some(c => c.type === "finish"), false);
-  t("第 3 步切流（补了 finish）", r3.out.some(c => c.type === "finish"), true);
-  t("第 3 步排了提醒", r3.state.pending.has("s-streak"), true);
-  t("第 3 步记了下一步的系统提示提醒", r3.state.langHint.get("s-streak") === "语言:英文", true);
-  t("计数归零", r3.state.langStreak.get("s-streak"), 0);
+  t("第 1 步没切流", r1.out.some(c => c.type === "finish"), false);
+  t("第 2 步切流（补了 finish）", r2.out.some(c => c.type === "finish"), true);
+  t("第 2 步排了提醒", r2.state.pending.has("s-streak"), true);
+  t("第 2 步记了下一步的系统提示提醒", r2.state.langHint.get("s-streak") === "语言:英文", true);
+  t("计数归零", r2.state.langStreak.get("s-streak"), 0);
 }
 
 console.log();
@@ -247,14 +248,13 @@ console.log("════ 场景十三：中间夹一步中文思考 → 连续�
   ];
   const zh = [{ type: "reasoning-delta", index: 0, text: "这是一段正常的中文思考，用来把连续英文的计数打断。" }];
   await runOn(state, "s-reset", en);
-  await runOn(state, "s-reset", en);
   const rz = await runOn(state, "s-reset", zh);
   const afterZh = rz.state.langStreak.get("s-reset");
-  const r3 = await runOn(state, "s-reset", en);
+  const r2 = await runOn(state, "s-reset", en);
   t("中文一步不命中语言", rz.hits.length, 0);
   t("中文一步把计数清零", afterZh, 0);
-  t("再英文一步也不切流", r3.out.some(c => c.type === "finish"), false);
-  t("计数回到 1", r3.state.langStreak.get("s-reset"), 1);
+  t("再英文一步也不切流", r2.out.some(c => c.type === "finish"), false);
+  t("计数回到 1", r2.state.langStreak.get("s-reset"), 1);
 }
 
 console.log();
@@ -313,6 +313,168 @@ console.log("════ 场景十八：中文夹技术词和 ~/ 路径 → 不
   t("~/ 路径被剥离", stripNonProse("看 ~/.dsh/sessions/--root-workspace--/x 里的内容").includes("sessions"), false);
   const r = await run([{ type: "reasoning-delta", index: 0, text: sample }]);
   t("流层不命中", r.hits.length, 0);
+}
+
+console.log();
+console.log("════ 场景十九：每步常驻语言提示 + 命中后冷却 5 步 ════");
+{
+  const state = freshState();
+  const h = makeLangAssembleHandler(state);
+  const asm = () => ({ sections: [{ name: "sys", order: 0, text: "x" }], contexts: [], variables: {} });
+  const idle = await h(asm(), { session: { id: "s-always" } });
+  t("无命中也带常驻提示", idle.sections.length === 2 && idle.sections[1].text.includes("本步思考必须全程使用简体中文"), true);
+  const en = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  await runOn(state, "s-always", en);
+  t("命中设了 5 步冷却", state.langBoost.get("s-always"), 5);
+  const first = await h(asm(), { session: { id: "s-always" } });
+  t("下一步用具体命中提醒", first.sections[1].text === "语言:英文", true);
+  const guard = createStreamGuard(state, () => config, () => {}, () => {});
+  let boostTexts = 0;
+  let lastText = "";
+  for (let i = 0; i < 5; i++) {
+    for await (const c of guard({ sessionId: "s-always" }, () => source([]))) { /* 空流：消耗一步冷却 */ }
+    const out = await h(asm(), { session: { id: "s-always" } });
+    lastText = out.sections[1].text;
+    if (out.sections[1].text.includes("继续用简体中文思考")) boostTexts += 1;
+  }
+  t("冷却期强化文案出现 4 次", boostTexts, 4);
+  t("冷却结束回到常驻文案", lastText.includes("本步思考必须全程使用简体中文"), true);
+}
+
+console.log();
+console.log("════ 场景二十：代码标识符不算英文混杂，英文句子仍命中 ════");
+{
+  const sample = "现在实现 stream-guard.js 的闸门逻辑。先写常量 + 内部函数 + 关键分支修改。\n\n当前 stream-guard.js 相关位置（1.6.17 改后）：\n- 常量 LANG_ALWAYS_TEXT 等在 makeLangAssembleHandler 之前。\n- guardStream 内部：\n  - 参数 (downstream, sessionId, state, readConfig, countHit, onHit, exempt)\n  - variable";
+  t("代码标识符不误伤", detectThinkingLanguage(sample, 30), null);
+  t("英文句子仍命中", detectThinkingLanguage("This English sentence is clearly written in full English and should still be caught.", 30)?.kind, "english");
+}
+
+console.log();
+console.log("════ 场景二十一：严格中文闸门（默认关；开启后封锁下一步操作）════");
+{
+  const en = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const off = freshState();
+  await runOn(off, "s-off", en);
+  await runOn(off, "s-off", en);
+  t("默认关闭不进入封锁", off.langGate instanceof Map && off.langGate.has("s-off"), false);
+  const gcfg = { ...config, langGateEnabled: true };
+  const state = freshState();
+  await runOn(state, "s-gate", en, {}, gcfg);
+  t("第 1 步不封锁", state.langGate instanceof Map && state.langGate.has("s-gate"), false);
+  const r2 = await runOn(state, "s-gate", en, {}, gcfg);
+  t("第 2 步不切流直接进封锁", r2.out.filter(c => c.type === "reasoning-delta").length, 4);
+  t("进入封锁", state.langGate instanceof Map && state.langGate.has("s-gate"), true);
+  const h = makeLangAssembleHandler(state);
+  const asm = await h({ sections: [{ name: "sys", order: 0, text: "x" }], contexts: [], variables: {} }, { session: { id: "s-gate" } });
+  t("封锁期提示只有中文才不中断", asm.sections[1].text.includes("只有思考全程使用简体中文"), true);
+  const r3 = await runOn(state, "s-gate", [
+    { type: "reasoning-delta", index: 0, text: "这是一段正常的中文思考，用来通过闸门检查。" },
+    { type: "text-delta", index: 0, text: "不该输出的正文" },
+    { type: "tool-call-delta", index: 0, id: "c1", name: "bash", argumentsDelta: "{}" },
+  ], {}, gcfg);
+  const kinds = r3.out.map(c => c.type).join(",");
+  t("封锁步只放行思考", kinds.includes("reasoning-delta") && !kinds.includes("text-delta") && !kinds.includes("tool-call"), true);
+  t("中文思考后解除封锁", state.langGate.has("s-gate"), false);
+  const state2 = freshState();
+  await runOn(state2, "s-cap", en, {}, gcfg);
+  await runOn(state2, "s-cap", en, {}, gcfg);
+  for (let i = 0; i < 5; i++) { await runOn(state2, "s-cap", en, {}, gcfg); if (!state2.langGate.has("s-cap")) break; }
+  t("连续 5 步仍非中文后自动放行", state2.langGate.has("s-cap"), false);
+  t("放行后带说明", (state2.langHint.get("s-cap") || "").includes("已连续 5 步没有用简体中文思考"), true);
+}
+
+console.log();
+console.log("════ 场景二十二：封锁期按真实流块丢弃正文/工具块，只放行思考块 ════");
+{
+  const en = [
+    { type: "reasoning-delta", index: 0, text: "Let me think about this carefully. " },
+    { type: "reasoning-delta", index: 0, text: "I should check the imports first and then decide. " },
+    { type: "reasoning-delta", index: 0, text: "This is still English and keeps going. " },
+    { type: "reasoning-delta", index: 0, text: "One more sentence to be safe. " },
+  ];
+  const gcfg = { ...config, langGateEnabled: true };
+  const state = freshState();
+  await runOn(state, "s-gate2", en, {}, gcfg);
+  await runOn(state, "s-gate2", en, {}, gcfg);
+  t("进入封锁", state.langGate instanceof Map && state.langGate.has("s-gate2"), true);
+  await runOn(state, "s-gate2", en, {}, gcfg);
+  const rB = await runOn(state, "s-gate2", en, {}, gcfg);
+  t("封锁中连续第二次命中不切流", rB.out.filter(c => c.type === "reasoning-delta").length, 4);
+  t("封锁中仍保持封锁", state.langGate.has("s-gate2"), true);
+  await runOn(state, "s-gate2", [{ type: "reasoning-delta", index: 0, text: "Let me think." }], {}, gcfg);
+  t("短英文未达检测门槛不解锁", state.langGate.has("s-gate2"), true);
+  const chunks = [
+    { type: "block-start", index: 0, blockType: "reasoning" },
+    { type: "reasoning-delta", index: 0, text: "这段思考用简体中文写，足够通过闸门检查。" },
+    { type: "block-end", index: 0, block: { type: "reasoning", text: "这段思考用简体中文写，足够通过闸门检查。" } },
+    { type: "block-start", index: 1, blockType: "text" },
+    { type: "text-delta", index: 1, text: "不该输出的正文" },
+    { type: "block-end", index: 1, block: { type: "text", text: "不该输出的正文" } },
+    { type: "block-start", index: 2, blockType: "tool-call" },
+    { type: "tool-call-delta", index: 2, id: "c1", name: "bash", argumentsDelta: "{}" },
+    { type: "block-end", index: 2, block: { type: "tool-call", id: "c1", name: "bash", arguments: "{}" } },
+    { type: "finish", reason: { kind: "stop" } },
+  ];
+  const rr = await runOn(state, "s-gate2", chunks, {}, gcfg);
+  const kinds = rr.out.map(c => c.type + (c.blockType ? ":" + c.blockType : c.block ? ":" + c.block.type : "")).join(",");
+  t("丢弃正文块", kinds.includes("text"), false);
+  t("丢弃工具块", kinds.includes("tool-call"), false);
+  t("保留思考块", kinds.includes("reasoning"), true);
+  t("中文思考后解锁", state.langGate.has("s-gate2"), false);
+}
+
+console.log();
+console.log("════ 场景二十三：严格闸门的设置写入与 lang_gate 工具 ════");
+{
+  let gateValue = false;
+  let applied = null;
+  let shouldFail = false;
+  const settings = {
+    configure() {},
+    describe() { return [{ ns: "dsh-loop-breaker", revision: 7 }]; },
+    async update(ns, patch, rev) {
+      if (shouldFail) throw new Error("write failed");
+      applied = { ns, patch, rev };
+      gateValue = patch.langGateEnabled;
+    },
+  };
+  const base = {
+    fragments: [], threshold: 3, inlineRepeat: false, cycleEnabled: true, maxPeriod: 512, minSpan: 480,
+    escalateAfter: 3, langCheckEnabled: true, minEnglishLetters: 30, langText: "语言:{类型}", langSummary: "已打断非中文思考",
+    langExemptModels: [], resumeText: "x", escalateText: "x", resumeSummary: "x", escalateSummary: "x",
+    maxThinkingSteps: 3, minReasoningChars: 2048, similarityThreshold: 0.8, maxFires: 4,
+    textRepeatEnabled: true, textRepeatSummary: "x", stallText: "x", stallSummary: "x", count: 0,
+    langGateEnabled: false,
+  };
+  const cfg = {};
+  for (const k of Object.keys(base)) cfg[k] = { get: () => (k === "langGateEnabled" ? gateValue : base[k]) };
+  const fakeCtx = { inject(names, cb) { cb({ settings, effect(fn) { fn(); return () => {}; } }); } };
+  const runtime = createRuntime(fakeCtx, cfg);
+  t("默认关闭", runtime.read().langGateEnabled, false);
+  t("setLangGate(true) 成功", await runtime.setLangGate(true), true);
+  t("写入字段正确", applied && applied.patch.langGateEnabled === true && applied.ns === "dsh-loop-breaker" && applied.rev === 7, true);
+  t("读回已开启", runtime.read().langGateEnabled, true);
+  await runtime.setLangGate(false);
+  t("读回已关闭", runtime.read().langGateEnabled, false);
+  shouldFail = true;
+  t("写入失败返回 false", await runtime.setLangGate(true), false);
+  t("失败后仍是关闭", runtime.read().langGateEnabled, false);
+  let toolState = false;
+  const tool = createLangGateTool({ read: () => ({ langGateEnabled: toolState }), setLangGate: async (v) => { toolState = v; return true; } });
+  t("工具名 lang_gate", tool.name, "lang_gate");
+  t("工具默认查状态", (await tool.execute({})).text, "严格中文闸门：已关闭");
+  t("工具开启", (await tool.execute({ enabled: true })).text, "严格中文闸门：已开启");
+  t("工具关闭", (await tool.execute({ enabled: false })).text, "严格中文闸门：已关闭");
 }
 
 console.log();

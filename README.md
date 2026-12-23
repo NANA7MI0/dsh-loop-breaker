@@ -57,13 +57,17 @@
 
 **繁体**：只收「简体写法与它完全不同」的字。我、面、本、行、理、果、示、能、限、出、常、案、系、端、硬、置、功、泛、更、新、升、版这些简繁同形的一个都不收——第一版收了它们，简体文本全被误伤。
 
-**纯英文**：先剥掉代码块、行内代码、URL、路径（含 `~/`、`./`、`../` 开头的）、带扩展名的文件名，剩下一个汉字都没有、字母超过 30 个（约 6 个词）。
+**纯英文**：先剥掉代码块、行内代码、URL、路径（含 `~/`、`./`、`../` 开头的）、带扩展名的文件名、代码标识符（snake_case、camelCase、PascalCase），剩下一个汉字都没有、字母超过 30 个（约 6 个词）。
 
 **中英混杂**：同样先剥掉代码等，剩下的文字里汉字和英文都有，满足任一条就命中：
 - 连续英文词串至少 8 个词、合计至少 40 个字母（夹了一整句英文）；
 - 拉丁字母 ÷（拉丁字母 + 汉字 × 2）达到 0.55，且拉丁字母不少于 60（英文占比过半）。
 
 中文里夹几个术语（subagent、reasoning_effort、provider 这类）或一串带路径的文件名，不算混杂，不命中。
+
+**提醒怎么挂**：每步的系统提示末尾都常驻一条「本步思考必须全程使用简体中文」；一旦命中语言检查，接下来 5 步改用强化提醒，然后回到常驻文案。同一轮连续 2 步命中会当场切流。
+
+**严格中文闸门**（`langGateEnabled`，默认关；设置页「思考拦截」或 `lang_gate` 工具开关）：打开后，连续 2 步非中文思考不切流，直接进入封锁——封锁期间按白名单只放行思考块（reasoning 的 start/delta/end 与 usage/finish），正文、工具调用等其余块全部丢弃，提示会说明「只有思考全程使用简体中文，后续操作才不会被中断」；本步至少 10 个汉字（剥掉代码后）就解锁并自动续跑下一步，连续 5 步仍未用中文则自动放行并提醒。
 
 **豁免**：名单 `langExemptModels` 里的模型不查思考语言（默认只有本机部署的 `qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs`——小模型没法用中文思考）；云端千问 API（provider `qwen` 等）照检。写法：`provider/model`（精确到该模型）、`provider/*`（整组 provider）、裸 `model`（只按模型名匹配，任意 provider 下同名模型）；比较时大小写与首尾空白不敏感，缺 provider 或 model 时不豁免。
 
@@ -146,6 +150,7 @@ node scripts/update.mjs --profile web   # 指定 profile（默认 web）
 | `maxPeriod` | `512` | 周期性判定最长周期（字符，与设置面板上限一致） |
 | `minSpan` | `480` | 至少重复多长跨度才算循环 |
 | `langCheckEnabled` | `true` | 思考语言检查，false 关掉 |
+| `langGateEnabled` | `false` | 严格中文闸门：连续 2 步非中文思考后切流并封锁下一步操作，直到用简体中文思考（连续 5 步自动放行） |
 | `minEnglishLetters` | `30` | 纯英文判定门槛（剥掉代码后的字母数，30 约 6 个词） |
 | `langExemptModels` | `["qwen4-sakura/qwen4-35b-a3b-ud-iq3_xxs"]` | 豁免思考语言检查的模型：`provider/model` 精确、`provider/*` 整组、裸 `model` 只按模型名匹配；大小写与首尾空白不敏感，缺 provider 或 model 不豁免；默认只豁免本地 Qwen4-35B（Sakura），云端千问 API 照检 |
 | `resumeText` | 见上 | 复读提醒，`{命中}` 会被替换 |
@@ -181,14 +186,14 @@ node test-integration.mjs        # 提醒生成与跨调用截断，33 项（不
 node test-stall.mjs              # 纯推理空转判定，7 项
 node test-stall-integration.mjs  # 空转接线（假流），8 项
 node test-latency.mjs            # 截断时机，3 项
-node test-lang-live.mjs          # 语言拦截（假流），55 项
+node test-lang-live.mjs          # 语言拦截（假流），90 项
 node test-escalate-live.mjs      # 连续多轮升级（假流），8 项
 node test-text-live.mjs          # 正文刷屏（假流），10 项
 node test-analysis.mjs           # 离线分析器，7 项
 node test-client.mjs             # 设置面板，27 项
 ```
 
-全量 201 项。
+全量 236 项。
 
 ## 已知误判
 
