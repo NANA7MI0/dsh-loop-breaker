@@ -24,6 +24,10 @@ t("单句空话（threshold=3，不拦）", detectAll("好。", base).map(h => h
 t("连续三次空话", detectAll(["好。", "执行。", "继续。"].join(NL), base).map(h => h.kind), ["fragment"]);
 t("正常中文", detectAll("我先看一下这个文件的结构。", base).map(h => h.kind), []);
 t("中文夹英文", detectAll("用 subagent 派个活，reasoning_effort 传 low。", base).map(h => h.kind), []);
+// 流式输出到一半时 ``` 代码块还没闭合：里面的命令/URL/token 不能当自然语言，否则会被误判成中英混杂。
+t("流式未闭合代码块（提交+推送命令）", detectAll("提交成功（c4b4401）。现在打 tag 并 push：\n```\nT=$(cat ~/.dsh/gh-token)\ngit -c credential.helper= push \"https://NANA7MI0:${T}@github.com/NANA7MI0/dsh-compaction-weave.git\" HEAD:main 2>&1 | sed -E 's|ghp_[A-Za-z0-9_]|<token>|g'\ngit -c credential.helper=", base).map(h => h.kind), []);
+t("流式未闭合行内代码", detectAll("接下来执行 `git -c credential.helper= push https://NANA7MI0:x@github.com/NANA7MI0/x.git HEAD:main", base).map(h => h.kind), []);
+t("token/变量/裸域名不算混杂", detectAll("把 ghp_AbCdEf0123456789 与 ${TOKEN} 收到 github.com 的 remote，跑 git push 后看 remote branch。", base).map(h => h.kind), []);
 // 繁体从 2026-12-14 起要过双门槛（≥8 个繁体字且占比 ≥8%），样本相应加长。
 t("繁体", detectAll("我先看一下這個文件的結構與實際情況，然後決定要改哪裡、怎麼驗證。", base).map(h => h.kind), ["lang"]);
 t("纯英文", detectAll("I need to check the file structure first, then decide what to change and make the edits accordingly.", base).map(h => h.kind), ["lang"]);
