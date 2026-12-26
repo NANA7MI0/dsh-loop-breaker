@@ -104,6 +104,22 @@ t("改草稿后出现保存按钮", !!saveBtn, true);
 await saveBtn.props.onClick();
 t("保存时写回 langExemptModels", setCalls.some(([k, v]) => k === "langExemptModels" && JSON.stringify(v) === JSON.stringify(["新provider/新模型"])), true);
 
+// 「语言检查」开关：点一下要能翻成关并写回（修：checked 之前读快照原值 v，点了不动）。
+hookState.cursor = 0;
+const tree3 = registered[0].comp(face);
+const langSwitch = findEls(tree3, (n) => n.props && n.props.label === "语言检查")[0];
+t("找到语言检查开关", !!langSwitch, true);
+t("语言检查开关初始为开", langSwitch.props.checked, true);
+const langBtn = findEls(langSwitch.type(langSwitch.props), (n) => n.type === "button")[0];
+langBtn.props.onClick();
+hookState.cursor = 0;
+const tree4 = registered[0].comp(face);
+const langSwitch2 = findEls(tree4, (n) => n.props && n.props.label === "语言检查")[0];
+t("点一下语言检查开关会翻成关", langSwitch2.props.checked, false);
+const saveBtn2 = findEls(tree4, (n) => n.type === "button" && Array.isArray(n.children) && n.children.includes("保存"))[0];
+await saveBtn2.props.onClick();
+t("保存时写回 langCheckEnabled=false", setCalls.some(([k, v]) => k === "langCheckEnabled" && v === false), true);
+
 // 引擎扫描 dsh.client 时要求 exports["./client"] 指向 bundle，缺了会直接判错。
 const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 t("dsh.client.platform 是 web", pkg.dsh && pkg.dsh.client && pkg.dsh.client.platform, "web");
